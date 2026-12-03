@@ -14,6 +14,7 @@ MapLibre image source 用四角定位就不會有緯度方向的偏移(5–35N �
   TC 要該時次已有 B07(夜間灰階用),所以補 TC 時把 B07、B13 一起列上。
   補抓的資料一樣只保留 SAT_KEEP_DAYS 天(預設 5)。"""
 import argparse
+import bz2
 import gc
 import gzip
 import hashlib
@@ -22,6 +23,7 @@ import json
 import math
 import shutil
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -129,6 +131,33 @@ def vis_wanted(stamp):
     return is_day(stamp) and int(stamp[10:12]) % config.SAT_B03_EVERY_MIN == 0
 
 
+# ── 暫存 ─────────────────────────────────────────────
+def _unzip(path):
+    """.bz2 解壓到同一個資料夾並刪掉 .bz2,回傳解壓後的路徑。
+    不讓 satpy 自己解壓:它解到系統 Temp,而且 weakref.finalize(self, self._cleanup) 抓住自己,
+    要等程式正常結束才刪;排程長期開著就一直累積(2026-12 排程電腦累積 537 GB,C 槽滿)。"""
+    out = path[:-len(".bz2")]
+    with bz2.open(path, "rb") as src, open(out, "wb") as dst:
+        shutil.copyfileobj(src, dst, 1 << 20)
+    Path(path).unlink()
+    return out
+
+
+def sweep_tmp(hours=6):
+    """刪掉中斷(強制關閉、當機)留下的下載暫存資料夾;hours 小時內的可能還在用,不動。"""
+    root = config.CACHE_DIR / "himawari"
+    limit, n = time.time() - hours * 3600, 0
+    for d in root.iterdir() if root.exists() else ():
+        try:
+            if d.is_dir() and d.stat().st_mtime < limit:
+                shutil.rmtree(d, ignore_errors=True)
+                n += not d.exists()
+        except FileNotFoundError:
+            pass
+    if n:
+        log.info("satellite 暫存:刪除 %d 個殘留資料夾", n)
+
+
 # ── 抓取 ─────────────────────────────────────────────
 def slot_dir(stamp):
     return f"{config.SAT_BUCKET}/{stamp[:4]}/{stamp[4:6]}/{stamp[6:8]}/{stamp[8:12]}"
@@ -153,6 +182,7 @@ def list_slot(stamp):
 def load_band(stamp, band, keys, lons, lats, cal):
     """下載分段 → 校正 → 取到目標格點(最近鄰)→ float32 (ny, nx),第 0 列在南,範圍外 NaN;回傳 (陣列, 下載 MB)。"""
     import dask
+    scn = da = sub = None
     from satpy import Scene
     # satpy 依 dask 的 array.chunk-size 切塊;預設一塊約 120 MB(B03 2200×14300),只用到一角也整塊算 → 改小省記憶體
     dask.config.set({"array.chunk-size": "16MiB"})
@@ -170,6 +200,7 @@ def load_band(stamp, band, keys, lons, lats, cal):
             if not Path(f).exists():
                 raise RuntimeError(f"分段下載失敗:{k}")
         mb = sum(Path(f).stat().st_size for f in local) / 1e6
+        local = [_unzip(f) for f in local]
         # mask_space 會為整個分段算經緯度(B03 要好幾 GB);對照表本來就只取地球上的點,不需要
         scn = Scene(reader="ahi_hsd", filenames=local, reader_kwargs={"mask_space": False})
         scn.load([band], calibration=cal)
@@ -185,11 +216,13 @@ def load_band(stamp, band, keys, lons, lats, cal):
         arr[ok] = sub[rows[ok] - r0, cols[ok] - c0]
         if cal == "brightness_temperature":
             arr -= 273.15
-        del scn, da, sub
         return arr, mb
     finally:
+        scn = da = sub = None
+        gc.collect()                                      # 先放掉開著的檔,Windows 才刪得掉
         shutil.rmtree(tmp, ignore_errors=True)
-        gc.collect()
+        if tmp.exists():
+            log.warning("satellite 暫存沒刪乾淨:%s(cleanup 會再清)", tmp.name)
 
 
 def process(stamp, band, keys):

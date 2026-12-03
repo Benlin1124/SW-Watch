@@ -8,7 +8,7 @@ from .common import log, remove, save_json
 from .fetch_aifs import cleanup as cleanup_aifs
 from .fetch_cwa_wave import cleanup as cleanup_cwawave
 from .fetch_ecmwf import cleanup as cleanup_ecmwf
-from .fetch_satellite import cleanup as cleanup_satellite
+from .fetch_satellite import cleanup as cleanup_satellite, sweep_tmp
 from .fetch_wrf import cleanup as cleanup_wrf
 from .station_series import compress_old_months
 
@@ -16,6 +16,7 @@ SKIP = ("typhoon", "ecmwf", "wrf", "cwawave", "aifs", "corrdiff")   # corrdiff ç
 
 
 def run():
+    sweep_tmp()
     cutoff = (datetime.now(timezone.utc) - timedelta(days=config.KEEP_DAYS)).strftime("%Y%m%d%H%M")
     for idx_path in config.DATA_DIR.rglob("index.json"):
         rel = idx_path.parent.relative_to(config.DATA_DIR).as_posix()
