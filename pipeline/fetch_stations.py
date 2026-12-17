@@ -3,7 +3,9 @@
 → data/stations/{stamp}.json(所有變數一個檔,前端切換變數不用重抓)
 過去 1/2/3/6 小時最大最小 → data/stations/agg_{N}h/{stamp}.json(station_agg)
 並用同一批雨量做 IDW → data/rain/idw/{acc}/{stamp}.bin.gz。"""
-from .common import check_update, fetch_cwa, log, save_points, twd67_to_wgs84, utc_stamp
+import json
+
+from .common import check_update, fetch_cwa, layer_dir, log, read_index, save_points, twd67_to_wgs84, utc_stamp
 from . import config, fetch_jma, idw, station_agg, station_recent, station_series
 
 LAYER = "stations"
@@ -125,11 +127,44 @@ def run():
     save_points(LAYER, stamp, snapshot,
                 fields=FIELDS, source="CWA O-A0001-001 / O-A0003-001 / O-A0002-001;気象庁 AMeDAS")
     log.info("stations %s 完成(%d 站)", stamp, len(rows))
-    station_series.append(snapshot)
-    station_agg.run(stamp)
-    station_recent.run(snapshot)
-    idw.run(stamp, [r for r in recs if r.get("type") != "jma"])   # IDW 只用台灣測站
+    # 後處理各自獨立:一步出錯不擋後面(12/2 硬碟滿把 series 的 _last.json 寫壞,之後兩週 agg、recent、IDW 全停)
+    # 快照已經存了,下一分鐘 check_update 會是 same,這一筆不會重跑 → 漏掉的由 backfill 補
+    _step("series", lambda: station_series.append(snapshot, station_series.catch_up(stamp)))
+    _step("agg", lambda: station_agg.run(stamp))
+    _step("recent", lambda: station_recent.run(snapshot))
+    _step("idw", lambda: idw.run(stamp, [r for r in recs if r.get("type") != "jma"]))   # IDW 只用台灣測站
+    _step("backfill", backfill)
     return status, stamp, prev
+
+
+def _step(name, fn):
+    try:
+        fn()
+    except Exception:
+        log.exception("stations 後處理 %s 失敗", name)
+
+
+BACKFILL_MAX = 36            # 每次最多補幾個時間(一次補太多會拖住每 10 分鐘的測站工作)
+
+
+def backfill(limit=BACKFILL_MAX):
+    """快照有、極值統計(agg)或 IDW 雨量沒有的時間:由新到舊補(後處理中斷過時才會有)。"""
+    times = read_index(LAYER)["times"]
+    agg = set(read_index("stations/agg_1h")["times"])
+    rain = set(read_index(f"rain/idw/{next(iter(config.RAIN_ACC))}")["times"])
+    todo = [t for t in times[:-1] if t not in agg or t not in rain][::-1][:limit]
+    for t in todo:
+        try:
+            snap = json.loads((layer_dir(LAYER) / f"{t}.json").read_text(encoding="utf-8"))
+            if t not in agg:
+                station_agg.run(t, times)
+            if t not in rain:
+                recs = [dict(zip(snap["fields"], r)) for r in snap["rows"]]
+                idw.run(t, [r for r in recs if r.get("type") != "jma"])
+        except Exception:
+            log.exception("stations 補算 %s 失敗", t)
+    if todo:
+        log.info("stations 補算極值統計 / IDW %d 個時間(%s ~ %s)", len(todo), todo[-1], todo[0])
 
 
 if __name__ == "__main__":

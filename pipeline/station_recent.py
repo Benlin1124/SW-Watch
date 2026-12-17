@@ -144,12 +144,17 @@ def apply(states, snap, stamp):
 
 
 def _load_states():
-    states = {}
+    """→ (states, ok);有檔讀不出來(寫到一半)ok = False,呼叫端改成從快照重建。"""
+    states, ok = {}, True
     d = layer_dir(LAYER)
     for p in d.glob("*.json.gz"):
-        s = json.loads(gzip.decompress(p.read_bytes()))
-        states[s["county"]] = s
-    return states
+        try:
+            s = json.loads(gzip.decompress(p.read_bytes()))
+            states[s["county"]] = s
+        except (ValueError, OSError, EOFError, KeyError):
+            log.warning("station_recent %s 讀不出來", p.name)
+            ok = False
+    return states, ok
 
 
 def _save(states):
@@ -162,9 +167,14 @@ def _save(states):
 
 def run(snapshot):
     stamp = snapshot["time"]
-    states = _load_states()
+    states, ok = _load_states()
     if any(s.get("hours") != HOURS for s in states.values()):      # 時間範圍改了(例如 72 小時 → 10 天):從快照重建
         log.info("station_recent 時間範圍改為 %d 小時,從快照重建", HOURS)
+        rebuild(stamp)
+        return
+    prev = [t for t in read_index("stations")["times"] if t < stamp]
+    if not ok or (states and prev and min(s["time"] for s in states.values()) < prev[-1]):
+        log.info("station_recent 中間漏了快照(或檔案壞了),從快照重建")      # 只填最新一筆的話,漏掉的那段永遠是空的
         rebuild(stamp)
         return
     for s in states.values():
@@ -181,7 +191,11 @@ def rebuild(stamp=None):
     s10, _ = window(stamp)
     states = {}
     for t in [t for t in times if s10 <= t <= stamp]:
-        snap = json.loads((layer_dir("stations") / f"{t}.json").read_text(encoding="utf-8"))
+        try:
+            snap = json.loads((layer_dir("stations") / f"{t}.json").read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            log.warning("station_recent 快照 %s 讀不出來,略過", t)
+            continue
         apply(states, snap, stamp)
     for s in states.values():
         s["time"] = stamp

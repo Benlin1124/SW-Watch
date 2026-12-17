@@ -6,6 +6,7 @@ import argparse
 import csv
 import gzip
 import json
+import os
 import shutil
 from datetime import datetime, timezone
 
@@ -24,7 +25,48 @@ def _fmt(v):
 
 
 def _load_last():
-    return json.loads(LAST_PATH.read_text(encoding="utf-8")) if LAST_PATH.exists() else {}
+    try:
+        return json.loads(LAST_PATH.read_text(encoding="utf-8")) if LAST_PATH.exists() else {}
+    except (ValueError, OSError):
+        log.warning("station series:_last.json 壞了(例如硬碟滿時寫一半),從各站 CSV 檔尾重建")
+        return _last_from_csv()
+
+
+def _last_from_csv():
+    """各站最後寫入時間 = 該站最新月份 CSV 最後一列的時間。"""
+    last = {}
+    for d in SERIES_DIR.iterdir() if SERIES_DIR.exists() else ():
+        files = sorted(d.glob("[0-9]*.csv*"), key=lambda p: p.name.split(".")[0]) if d.is_dir() else []
+        if not files:
+            continue
+        p = files[-1]
+        raw = gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes()
+        for line in reversed(raw.decode("utf-8", "replace").splitlines()):
+            t = line.split(",", 1)[0]
+            if len(t) == 12 and t.isdigit():
+                last[d.name] = t
+                break
+    return last
+
+
+def _replace(path, write):
+    """先寫暫存檔再換名:寫到一半(硬碟滿、斷電)不會留下壞檔。"""
+    tmp = path.with_name(path.name + ".tmp")
+    write(tmp)
+    os.replace(tmp, path)
+
+
+def _save_last(last):
+    _replace(LAST_PATH, lambda p: p.write_text(json.dumps(last), encoding="utf-8"))
+
+
+def _ends_with_newline(path):
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        if f.tell() == 0:
+            return True
+        f.seek(-1, 2)
+        return f.read(1) == b"\n"
 
 
 def _update_info(fields, rows):
@@ -38,10 +80,13 @@ def _update_info(fields, rows):
         rec = dict(zip(fields, row))
         info[rec["id"]] = {k: _fmt(rec.get(k)) for k in INFO_FIELDS}
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8-sig", newline="") as f:   # utf-8-sig:Excel 開中文不亂碼
-        w = csv.DictWriter(f, INFO_FIELDS)
-        w.writeheader()
-        w.writerows(sorted(info.values(), key=lambda r: r["id"]))
+
+    def write(p):
+        with open(p, "w", encoding="utf-8-sig", newline="") as f:   # utf-8-sig:Excel 開中文不亂碼
+            w = csv.DictWriter(f, INFO_FIELDS)
+            w.writeheader()
+            w.writerows(sorted(info.values(), key=lambda r: r["id"]))
+    _replace(path, write)
 
 
 def append(snapshot, last=None, save_last=True):
@@ -60,7 +105,10 @@ def append(snapshot, last=None, save_last=True):
         path = SERIES_DIR / sid / f"{month}.csv"
         new = not path.exists()
         path.parent.mkdir(parents=True, exist_ok=True)
+        broken = not new and not _ends_with_newline(path)    # 上次寫到一半:先換行,不和新的一列黏在一起
         with open(path, "a", encoding="utf-8", newline="") as f:
+            if broken:
+                f.write("\n")
             w = csv.writer(f)
             if new:
                 w.writerow(header)
@@ -69,8 +117,24 @@ def append(snapshot, last=None, save_last=True):
         n += 1
     _update_info(fields, rows)
     if save_last:
-        LAST_PATH.write_text(json.dumps(last), encoding="utf-8")
+        _save_last(last)
     log.info("station series %s:寫入 %d 站", stamp, n)
+    return last
+
+
+def catch_up(upto):
+    """補寫中斷期間的快照(時間在各站最後寫入之後、upto 之前;快照還在的才補得回來),回傳 last。"""
+    last = _load_last()
+    done = max(last.values(), default="")
+    snaps = sorted(p for p in (config.DATA_DIR / "stations").glob("[0-9]*.json") if done < p.stem < upto) if done else []
+    for p in snaps:
+        try:
+            last = append(json.loads(p.read_text(encoding="utf-8")), last, save_last=False)
+        except (ValueError, OSError) as e:
+            log.warning("station series 補寫 %s 失敗:%s", p.name, e)
+    if snaps:
+        _save_last(last)
+        log.info("station series 補寫 %d 個快照(%s ~ %s)", len(snaps), snaps[0].stem, snaps[-1].stem)
     return last
 
 

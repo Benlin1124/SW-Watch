@@ -237,11 +237,20 @@ HISTORY_FIELDS = ["check_time", "job", "attempt", "status", "data_time", "prev_t
                   "delay_min", "error"]
 
 
+_SECRET = re.compile(r"((?:Authorization|key|token)=)[^&\s'\"]+", re.I)
+
+
+def redact(text):
+    """錯誤訊息裡的網址常帶金鑰(Authorization=CWA-…):status.json 會上傳到公開的 R2,先遮掉。"""
+    return _SECRET.sub(r"\1***", text) if text else text
+
+
 def record_status(job, status, data_time=None, prev_time=None, attempt=0, error=None):
     """每次抓取都記錄:
     data/status.json        每個工作的最新狀態(前端可顯示資料是否過期)
     logs/fetch_history.csv  每次檢查一列(檢查時間、資料時間、是否為新資料、延遲)"""
     now = now_stamp(seconds=True)
+    error = redact(error)
     delay = None
     if data_time:
         delay = round((stamp_dt(now) - stamp_dt(data_time)).total_seconds() / 60, 1)
@@ -260,6 +269,9 @@ def record_status(job, status, data_time=None, prev_time=None, attempt=0, error=
         if status == "error":
             s["fail_count"] = s.get("fail_count", 0) + 1
             s.update(last_error=error, last_error_time=now)
+        for v in st.values():                         # 舊紀錄裡已經帶金鑰的也一併遮掉
+            if isinstance(v, dict) and v.get("last_error"):
+                v["last_error"] = redact(v["last_error"])
         save_json(STATUS_PATH, st)
 
         HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
