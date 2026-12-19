@@ -1,6 +1,6 @@
 // 衛星日夜 / 真實色用的太陽位置(合成在 pipeline/truecolor.py 做,這裡只給滑鼠讀值與圖例)
 
-export const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+export { mercY } from '../proj.js';
 
 // 日夜漸變:太陽仰角 night 以下全用夜間紅外線、day 以上全用白天可見光(度);夜間冷雲頂 cold[0]→cold[1] °C 漸變改用 B13
 // (同 pipeline/truecolor.py 的 DN_NIGHT / DN_DAY / DN_COLD)

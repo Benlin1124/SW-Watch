@@ -16,6 +16,7 @@ import { landMask } from '../land.js';
 import { beaufortLegendHTML, DBZ_COLORS, DBZ_LEVELS, legendHTML, SCALES, withInfo } from '../colormaps.js';
 import { addMin, fmtTW } from '../time.js';
 import { EMPTY_PNG } from './radar.js';
+import { latOf, mercY } from '../proj.js';
 import { arrowImage } from './stations.js';
 import { waveClass, WAVE_CLASSES } from './marine.js';
 
@@ -59,8 +60,6 @@ const STEP_CACHE_MAX = 500;        // perStep 的檔(一個約 200 KB 解開後;
 const CACHE_MAX = 96;              // 下載的檔(分塊一個約 1 MB 解開後)
 const FRAMES_MAX = 60;             // 畫好的圖最多留幾張(ECMWF 一報 29 個時刻,夠播兩個變數)
 const EMPTY = { type: 'FeatureCollection', features: [] };
-const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
-const latOf = (y) => (Math.atan(Math.exp(y)) * 360) / Math.PI - 90;
 const WAVE_VARS = new Set(['swh', 'mwd', 'pp1d', 'mwp']);
 const FILL_ITERS = 3;              // 海浪往陸地外推幾格(0.1° 一格)
 const COAST_NOTE = '模式在近岸約 10 公里內沒有值，這段用外海的值往岸邊外推、再依底圖海岸線裁切，'

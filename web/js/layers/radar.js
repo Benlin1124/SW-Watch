@@ -1,20 +1,24 @@
-// 雷達回波圖層:讀 uint8 格點 → 查色表畫到 canvas → PNG → MapLibre image source(用 index 的四角座標定位)
+// 雷達回波圖層:讀 uint8 格點 → 查色表畫到 canvas(換成麥卡托等距的列,見 proj.js)→ PNG → MapLibre image source(用 index 的四角座標定位)
 import { getGrid, getIndex } from '../data.js';
 import { DBZ_COLORS, DBZ_LEVELS, legendHTML, radarLUT } from '../colormaps.js';
 import { latestLE } from '../time.js';
+import { mercRows } from '../proj.js';
 
 export const EMPTY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
 const CACHE_MAX = 200;
 
+/** 格點 → PNG(貼到四角定位的 image source)。經緯度等距的格點在這裡換成麥卡托等距的列(proj.mercRows),
+ *  雷達、降雨雷達、衛星共用;資料第 0 列在最南 → 畫到 canvas 最下面 */
 export async function renderPNG(raw, g, lut) {
+  const rows = mercRows(g), H = rows.length;
   const canvas = document.createElement('canvas');
   canvas.width = g.nx;
-  canvas.height = g.ny;
+  canvas.height = H;
   const ctx = canvas.getContext('2d');
-  const img = ctx.createImageData(g.nx, g.ny);
+  const img = ctx.createImageData(g.nx, H);
   const out = new Uint32Array(img.data.buffer);
-  for (let y = 0; y < g.ny; y++) {               // 資料第 0 列在最南 → 畫到 canvas 最下面
-    const src = y * g.nx, dst = (g.ny - 1 - y) * g.nx;
+  for (let j = 0; j < H; j++) {
+    const src = rows[j] * g.nx, dst = j * g.nx;
     for (let x = 0; x < g.nx; x++) out[dst + x] = lut[raw[src + x]];
   }
   ctx.putImageData(img, 0, 0);
