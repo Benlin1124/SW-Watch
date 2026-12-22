@@ -269,6 +269,8 @@ body[data-map-theme=dark] .st-label.mr-label { color: #81d4fa; }
 /* 即時閃電圖例 */
 .lt-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); }
 .lt-legend + .lt-legend { margin-top: 3px; }
+.ct-legend { font-size: 11px; display: flex; align-items: center; gap: 6px; }   /* 等壓線 / 等溫線圖例 */
+.ct-legend i { display: inline-block; width: 22px; border-top: 2px solid; }
 .lt-age { display: inline-flex; align-items: center; gap: 3px; }
 .lt-age i { width: 10px; height: 10px; border-radius: 2px; border: 1px solid #222; }
 .lt-age b { color: var(--fg); font-weight: normal; }

@@ -37,6 +37,22 @@ const DIRS = ['北', '北北東', '東北', '東北東', '東', '東南東', '�
 const dirName = (x, y) => DIRS[Math.round((((Math.atan2(x, y) * 180) / Math.PI + 360) % 360) / 22.5) % 16];
 const levelOf = (levels, x) => { let i = 0; while (i + 1 < levels.length && x >= levels[i + 1]) i++; return i; };
 
+/** 要顯示的起報與預報小時(風場 / 海浪動畫、等壓線 / 等溫線共用):模式預報開著就跟它,否則跟時間軸 T(不同步時用現在) */
+export function followTarget(ec, m, T) {
+  if (!ec.idx(m)) return null;
+  if (ec.visible && ec.shown) {
+    if (ec.shown.model === m) return { init: ec.shown.init, hours: ec.shown.step };
+    T = ec.validOf(ec.shown.init, ec.shown.step);           // 圖層顯示另一個模式:對齊它的時間
+  }
+  T = T ?? nowStamp();
+  const inits = ec.initsOf(m);                               // 新 → 舊
+  const init = inits.find((i) => i <= T) ?? inits[inits.length - 1];
+  const steps = ec.stepsOf(m, init);
+  if (!init || !steps.length) return null;
+  const h = Math.min(Math.max(diffMin(T, init) / 60, steps[0]), steps[steps.length - 1]);
+  return { init, hours: h };
+}
+
 export class WindLayer {
   visible = false;
   color = 'white';           // white / black / speed(風:依蒲福風級;浪:依浪高)
@@ -92,22 +108,8 @@ export class WindLayer {
   setDensity(d) { this.density = d; this.reseed(); }
 
   // ── 時間 ──
-  /** 要顯示的起報與預報小時;模式預報開著就跟它,否則跟時間軸(不同步時用現在) */
-  target(T) {
-    const ec = this.ec, m = this.model;
-    if (!ec.idx(m)) return null;
-    if (ec.visible && ec.shown) {
-      if (ec.shown.model === m) return { init: ec.shown.init, hours: ec.shown.step };
-      T = ec.validOf(ec.shown.init, ec.shown.step);           // 圖層顯示另一個模式:對齊它的時間
-    }
-    T = T ?? nowStamp();
-    const inits = ec.initsOf(m);                               // 新 → 舊
-    const init = inits.find((i) => i <= T) ?? inits[inits.length - 1];
-    const steps = ec.stepsOf(m, init);
-    if (!init || !steps.length) return null;
-    const h = Math.min(Math.max(diffMin(T, init) / 60, steps[0]), steps[steps.length - 1]);
-    return { init, hours: h };
-  }
+  /** 要顯示的起報與預報小時(見 followTarget) */
+  target(T) { return followTarget(this.ec, this.model, T); }
 
   /** 第 k 步的場;浪的方向先轉成單位向量,內插才不會在 0° / 360° 出錯 */
   slice(m, init, k, view) {

@@ -346,6 +346,40 @@
         </div>
       </div>
 
+      <div class="layer" data-layer="isobar">
+        <label class="layer-head" title="模式預報（跟著模式預報選的模式，沒有氣壓的用 ECMWF IFS）的海平面氣壓等值線；時間同風場動畫">
+          <input type="checkbox" id="chk-isobar">
+          <span class="layer-name">等壓線</span>
+          <span class="layer-time" id="time-isobar">--</span>
+        </label>
+        <div class="layer-opts">
+          <label>間距
+            <select id="isobar-step">
+              <option value="2">2 hPa</option>
+              <option value="4" selected>4 hPa</option>
+              <option value="8">8 hPa</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="layer" data-layer="isotherm">
+        <label class="layer-head" title="模式預報（跟著模式預報選的模式，沒有溫度的用 ECMWF IFS）的 2 公尺溫度等值線；時間同風場動畫">
+          <input type="checkbox" id="chk-isotherm">
+          <span class="layer-name">等溫線</span>
+          <span class="layer-time" id="time-isotherm">--</span>
+        </label>
+        <div class="layer-opts">
+          <label>間距
+            <select id="isotherm-step">
+              <option value="1">1 °C</option>
+              <option value="2" selected>2 °C</option>
+              <option value="5">5 °C</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
       <div class="layer-group">颱風</div>
       <div class="layer" data-layer="typhoon">
         <label class="layer-head">

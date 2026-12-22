@@ -8,6 +8,7 @@ import { EF_THR, EnsForecastLayer } from './layers/ens_forecast.js';
 import { SatelliteLayer } from './layers/satellite.js';
 import { EcmwfLayer, fmtEcInit } from './layers/ecmwf.js';
 import { WindLayer } from './layers/wind.js';
+import { ContourLayer } from './layers/contour.js';
 import { category, lonFix, TyphoonLayer } from './layers/typhoon.js';
 import { STATION_TYPES, STATION_VARS, StationLayer } from './layers/stations.js';
 import { MARINE_VARS, MarineCard, MarineLayer } from './layers/marine.js';
@@ -183,6 +184,8 @@ const ecmwf = new EcmwfLayer(map);
 const ensfc = new EnsForecastLayer(map, ecmwf);
 const wind = new WindLayer(map, ecmwf);
 const waves = new WindLayer(map, ecmwf, 'wave');
+const isobar = new ContourLayer(map, ecmwf, 'isobar');
+const isotherm = new ContourLayer(map, ecmwf, 'isotherm');
 const typhoon = new TyphoonLayer(map);
 const ens = new EnsembleLayer(map);
 // 系集各模式的設定(初始時間不存:下次打開已過時)
@@ -262,7 +265,7 @@ async function render() {
   }));
   await updateWind();
   if (!state.playing) { renderStorms(); refreshStationUI(); }
-  if (ecmwf.visible || wind.visible || waves.visible) updateLegend();        // ECMWF 圖例跟著變數、時刻、雨量時段
+  if (ecmwf.visible || wind.visible || waves.visible || isobar.visible || isotherm.visible) updateLegend();        // ECMWF 圖例跟著變數、時刻、雨量時段
   card.update(state.T);
   mCard.update(state.T);
   fcCard.update(state.T);
@@ -271,7 +274,7 @@ async function render() {
 /** 風場 / 海浪動畫跟著 ECMWF 顯示的時刻或時間軸(不同步時用現在) */
 async function updateWind() {
   const T = state.sync || state.playing ? state.T : null;
-  await Promise.all([wind, waves].filter((l) => l.visible).map(async (l) => {
+  await Promise.all([wind, waves, isobar, isotherm].filter((l) => l.visible).map(async (l) => {
     try { await l.update(T); } catch (e) { console.warn(l.key, e); }
     const el = $(`time-${l.key}`), t = l.timeLabel();
     el.textContent = t ? t.text : '無資料';
@@ -681,7 +684,7 @@ function bindEnsUI() {
 
 // ── 測站面板 ──
 function updateLegend() {
-  const parts = [satellite, ecmwf, ensfc, wind, waves, radar, rainradar, lightning, stations, marine, typhoon].filter((l) => l.visible && l.index).map((l) => `<div class="legend-block">${l.legend()}</div>`);
+  const parts = [satellite, ecmwf, ensfc, wind, waves, isobar, isotherm, radar, rainradar, lightning, stations, marine, typhoon].filter((l) => l.visible && l.index).map((l) => `<div class="legend-block">${l.legend()}</div>`);
   $('legend-body').innerHTML = parts.join('');
   $('legend').style.display = parts.length ? '' : 'none';
   syncInfo();
@@ -957,6 +960,10 @@ function bindWindUI() {
     $(`${l.key}-color`).onchange = (e) => { l.setColor(e.target.value); updateLegend(); };
     $(`${l.key}-density`).oninput = (e) => l.setDensity(e.target.value / 100);
   }
+  for (const l of [isobar, isotherm]) {
+    $(`chk-${l.key}`).onchange = async (e) => { l.setVisible(e.target.checked); await updateWind(); updateLegend(); };
+    $(`${l.key}-step`).onchange = async (e) => { l.setStep(+e.target.value); await updateWind(); updateLegend(); };
+  }
 }
 
 // ── 測站:搜尋、篩選、排行榜、資訊卡 ──
@@ -1225,6 +1232,8 @@ map.on('load', async () => {
   typhoon.addTo();
   ens.addTo('ty-cone-fill');
   addOverlays('ens-members');
+  isobar.addTo('ens-members');    // 在模式預報、海岸線上面,閃電、測站底下
+  isotherm.addTo('ens-members');
   lightning.addTo('ens-members');   // 在海岸線上面、測站底下
   stations.addTo('ens-members');
   marine.addTo('ens-members');
